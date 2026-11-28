@@ -1,11 +1,37 @@
 const Incident = require('../models/Incident');
+const Responder = require('../models/Responder');
+const Hospital = require('../models/Hospital');
+
+const VALID_TRANSITIONS = {
+  Reported: ['Verified', 'Assigned', 'InProgress', 'Closed'],
+  Verified: ['Assigned', 'InProgress', 'Closed'],
+  Assigned: ['InProgress', 'Resolved', 'Closed'],
+  InProgress: ['Resolved', 'Closed'],
+  Resolved: ['Closed', 'InProgress'],
+  Closed: [],
+};
+
+const normalizeStatus = (status) => {
+  if (status === 'In Progress') return 'InProgress';
+  return status;
+};
 
 // Create a new incident
 exports.createIncident = async (req, res) => {
   try {
+    const initialStatus = 'Reported';
     const incident = new Incident({
       ...req.body,
-      reportedBy: req.user?.id, // assume auth middleware sets req.user
+      status: initialStatus,
+      reportedBy: req.user?.id,
+      statusHistory: [
+        {
+          status: initialStatus,
+          changedBy: req.user?.role || 'CITIZEN',
+          note: 'Incident reported',
+          changedAt: new Date(),
+        },
+      ],
     });
     await incident.save();
     res.status(201).json(incident);
@@ -15,10 +41,32 @@ exports.createIncident = async (req, res) => {
   }
 };
 
-// Get all incidents (basic list)
+// Get all incidents (sorted newest first, with optional filters)
 exports.getIncidents = async (req, res) => {
   try {
-    const incidents = await Incident.find().populate('reportedBy', 'name email role');
+    const { status, severity, type, search } = req.query;
+    const query = {};
+    if (status && status !== 'All') query.status = normalizeStatus(status);
+    if (severity && severity !== 'All') query.severity = severity;
+    if (type && type !== 'All') query.type = new RegExp(`^${type}$`, 'i');
+
+    let incidents = await Incident.find(query)
+      .populate('reportedBy', 'name email role')
+      .populate('assignedResponders', 'name roleType unit availability phone')
+      .populate('assignedHospital', 'name address contactNumber capacity')
+      .sort({ createdAt: -1 });
+
+    if (search && search.trim()) {
+      const q = search.trim().toLowerCase();
+      incidents = incidents.filter(
+        (inc) =>
+          String(inc._id).toLowerCase().includes(q) ||
+          (inc.type || '').toLowerCase().includes(q) ||
+          (inc.description || '').toLowerCase().includes(q) ||
+          (inc.locationName || '').toLowerCase().includes(q)
+      );
+    }
+
     res.json(incidents);
   } catch (err) {
     console.error(err);
@@ -29,7 +77,10 @@ exports.getIncidents = async (req, res) => {
 // Get single incident by id
 exports.getIncident = async (req, res) => {
   try {
-    const incident = await Incident.findById(req.params.id).populate('reportedBy', 'name email role');
+    const incident = await Incident.findById(req.params.id)
+      .populate('reportedBy', 'name email role')
+      .populate('assignedResponders', 'name roleType unit availability phone email')
+      .populate('assignedHospital', 'name address contactNumber emergencyContact capacity');
     if (!incident) return res.status(404).json({ message: 'Incident not found' });
     res.json(incident);
   } catch (err) {
@@ -38,12 +89,204 @@ exports.getIncident = async (req, res) => {
   }
 };
 
-// Update incident (partial)
+// Update incident (triage, status lifecycle, hospital assignment, notes)
 exports.updateIncident = async (req, res) => {
   try {
-    const incident = await Incident.findByIdAndUpdate(req.params.id, req.body, { new: true });
+    const incident = await Incident.findById(req.params.id);
     if (!incident) return res.status(404).json({ message: 'Incident not found' });
-    res.json(incident);
+
+    const { status, severity, assignedHospital, locationName, note } = req.body;
+
+    if (status !== undefined) {
+      const nextStatus = normalizeStatus(status);
+      if (nextStatus !== incident.status) {
+        const allowed = VALID_TRANSITIONS[incident.status] || [];
+        if (!allowed.includes(nextStatus)) {
+          return res.status(400).json({
+            message: `Invalid status transition from ${incident.status} to ${nextStatus}`,
+          });
+        }
+        incident.status = nextStatus;
+        const now = new Date();
+        if (nextStatus === 'Verified' && !incident.verifiedAt) incident.verifiedAt = now;
+        if (nextStatus === 'Assigned' && !incident.assignedAt) incident.assignedAt = now;
+        if (nextStatus === 'Resolved' && !incident.resolvedAt) incident.resolvedAt = now;
+        if (nextStatus === 'Closed' && !incident.closedAt) incident.closedAt = now;
+
+        incident.statusHistory.push({
+          status: nextStatus,
+          changedBy: req.user?.role || 'ADMIN',
+          note: note || `Status updated to ${nextStatus}`,
+          changedAt: now,
+        });
+      }
+    }
+
+    if (severity !== undefined) incident.severity = severity;
+    if (locationName !== undefined) incident.locationName = locationName;
+
+    if (assignedHospital !== undefined) {
+      if (assignedHospital === '' || assignedHospital === null) {
+        incident.assignedHospital = undefined;
+      } else {
+        const hosp = await Hospital.findById(assignedHospital);
+        if (!hosp) return res.status(404).json({ message: 'Hospital not found' });
+        incident.assignedHospital = hosp._id;
+      }
+    }
+
+    if (note && note.trim()) {
+      incident.notes.push({
+        text: note.trim(),
+        authorName: req.user?.role === 'RESPONDER' ? 'Responder' : 'Administrator',
+        authorRole: req.user?.role || 'ADMIN',
+        createdAt: new Date(),
+      });
+    }
+
+    incident.updatedAt = new Date();
+    await incident.save();
+
+    const populated = await Incident.findById(incident._id)
+      .populate('reportedBy', 'name email role')
+      .populate('assignedResponders', 'name roleType unit availability phone email')
+      .populate('assignedHospital', 'name address contactNumber emergencyContact capacity');
+
+    res.json(populated);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+// Add operational note to incident
+exports.addIncidentNote = async (req, res) => {
+  try {
+    const { text } = req.body;
+    if (!text || !text.trim()) {
+      return res.status(400).json({ message: 'Note text is required' });
+    }
+    const incident = await Incident.findById(req.params.id);
+    if (!incident) return res.status(404).json({ message: 'Incident not found' });
+
+    incident.notes.push({
+      text: text.trim(),
+      authorName: req.user?.role === 'RESPONDER' ? 'Responder' : 'Administrator',
+      authorRole: req.user?.role || 'ADMIN',
+      createdAt: new Date(),
+    });
+    incident.updatedAt = new Date();
+    await incident.save();
+
+    const populated = await Incident.findById(incident._id)
+      .populate('reportedBy', 'name email role')
+      .populate('assignedResponders', 'name roleType unit availability phone email')
+      .populate('assignedHospital', 'name address contactNumber emergencyContact capacity');
+    res.json(populated);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+// Assign responder to incident (prevents duplicate/unavailable assignment)
+exports.assignResponder = async (req, res) => {
+  try {
+    const { responderId } = req.body;
+    if (!responderId) return res.status(400).json({ message: 'responderId is required' });
+
+    const incident = await Incident.findById(req.params.id);
+    if (!incident) return res.status(404).json({ message: 'Incident not found' });
+    if (incident.status === 'Closed' || incident.status === 'Resolved') {
+      return res.status(400).json({ message: 'Cannot assign responders to a resolved or closed incident' });
+    }
+
+    const responder = await Responder.findById(responderId);
+    if (!responder) return res.status(404).json({ message: 'Responder not found' });
+    if (responder.availability === 'Off Duty' || responder.availability === 'Unavailable') {
+      return res.status(400).json({ message: `Responder is currently ${responder.availability}` });
+    }
+
+    const alreadyAssigned = incident.assignedResponders.some(
+      (id) => String(id) === String(responder._id)
+    );
+    if (alreadyAssigned) {
+      return res.status(409).json({ message: 'Responder is already assigned to this incident' });
+    }
+
+    incident.assignedResponders.push(responder._id);
+    if (incident.status === 'Reported' || incident.status === 'Verified') {
+      incident.status = 'Assigned';
+      if (!incident.assignedAt) incident.assignedAt = new Date();
+      incident.statusHistory.push({
+        status: 'Assigned',
+        changedBy: req.user?.role || 'ADMIN',
+        note: `Assigned responder ${responder.name}`,
+        changedAt: new Date(),
+      });
+    } else {
+      incident.notes.push({
+        text: `Assigned responder ${responder.name} (${responder.roleType})`,
+        authorName: 'Administrator',
+        authorRole: req.user?.role || 'ADMIN',
+        createdAt: new Date(),
+      });
+    }
+    incident.updatedAt = new Date();
+    await incident.save();
+
+    if (!responder.assignedIncidents.some((id) => String(id) === String(incident._id))) {
+      responder.assignedIncidents.push(incident._id);
+    }
+    responder.availability = 'Busy';
+    await responder.save();
+
+    const populated = await Incident.findById(incident._id)
+      .populate('reportedBy', 'name email role')
+      .populate('assignedResponders', 'name roleType unit availability phone email')
+      .populate('assignedHospital', 'name address contactNumber emergencyContact capacity');
+    res.json(populated);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+// Remove responder from incident
+exports.removeResponder = async (req, res) => {
+  try {
+    const { id, responderId } = req.params;
+    const incident = await Incident.findById(id);
+    if (!incident) return res.status(404).json({ message: 'Incident not found' });
+
+    incident.assignedResponders = incident.assignedResponders.filter(
+      (rid) => String(rid) !== String(responderId)
+    );
+    incident.updatedAt = new Date();
+
+    const responder = await Responder.findById(responderId);
+    if (responder) {
+      responder.assignedIncidents = responder.assignedIncidents.filter(
+        (iid) => String(iid) !== String(id)
+      );
+      if (responder.assignedIncidents.length === 0 && responder.availability === 'Busy') {
+        responder.availability = 'Available';
+      }
+      await responder.save();
+      incident.notes.push({
+        text: `Removed responder ${responder.name} from incident`,
+        authorName: 'Administrator',
+        authorRole: req.user?.role || 'ADMIN',
+        createdAt: new Date(),
+      });
+    }
+
+    await incident.save();
+    const populated = await Incident.findById(incident._id)
+      .populate('reportedBy', 'name email role')
+      .populate('assignedResponders', 'name roleType unit availability phone email')
+      .populate('assignedHospital', 'name address contactNumber emergencyContact capacity');
+    res.json(populated);
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: 'Server error' });

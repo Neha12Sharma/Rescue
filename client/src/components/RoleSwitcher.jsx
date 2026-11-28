@@ -1,5 +1,6 @@
 import React from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { ChevronDown } from 'lucide-react';
 
 const ROLE_ROUTES = {
   Citizen: '/citizen/dashboard',
@@ -26,20 +27,27 @@ export default function RoleSwitcher({ dark = false }) {
   };
 
   return (
-    <select
-      aria-label="Select role portal"
-      value={currentRole}
-      onChange={handleChange}
-      className={
-        dark
-          ? 'bg-slate-800 text-slate-100 border border-slate-700 rounded-lg px-3 py-1.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-red-500'
-          : 'bg-white text-slate-700 border border-slate-300 rounded-lg px-3 py-1.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-slate-900'
-      }
-    >
-      <option value="Citizen">Citizen</option>
-      <option value="Admin">Admin</option>
-      <option value="Responder">Responder</option>
-      <option value="Hospital">Hospital</option>
-    </select>
+    <div className="relative inline-flex items-center">
+      <select
+        aria-label="Select role portal"
+        value={currentRole}
+        onChange={handleChange}
+        className={
+          dark
+            ? 'appearance-none bg-slate-800 text-slate-100 border border-slate-700 rounded-lg pl-3 pr-8 py-1.5 text-sm font-medium cursor-pointer hover:border-slate-600 focus:outline-none focus:ring-2 focus:ring-red-500 transition-colors'
+            : 'appearance-none bg-white text-slate-700 border border-slate-300 rounded-lg pl-3 pr-8 py-1.5 text-sm font-medium cursor-pointer hover:border-slate-400 focus:outline-none focus:ring-2 focus:ring-[#111827] transition-colors'
+        }
+      >
+        <option value="Citizen">Citizen</option>
+        <option value="Admin">Admin</option>
+        <option value="Responder">Responder</option>
+        <option value="Hospital">Hospital</option>
+      </select>
+      <ChevronDown
+        className={`w-4 h-4 pointer-events-none absolute right-2.5 ${
+          dark ? 'text-slate-400' : 'text-slate-500'
+        }`}
+      />
+    </div>
   );
 }
