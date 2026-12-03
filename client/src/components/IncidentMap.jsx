@@ -59,9 +59,11 @@ function MapController({ markers, fitSignal }) {
 
 export default function IncidentMap({
   incidents = [],
+  responders = [],
   loading = false,
   error = '',
   onRefresh,
+  incidentLinkPrefix = '/admin/incident',
 }) {
   const [typeFilter, setTypeFilter] = useState('All');
   const [severityFilter, setSeverityFilter] = useState('All');
@@ -225,19 +227,55 @@ export default function IncidentMap({
                         <span className="font-medium text-slate-700">Location:</span>{' '}
                         {lat.toFixed(4)}, {lng.toFixed(4)}
                       </p>
-                      <div className="pt-1">
-                        <Link
-                          to={`/admin/incident/${inc._id}`}
-                          className="inline-block font-semibold text-[#DC2626] hover:underline"
-                        >
-                          View Incident Details &rarr;
-                        </Link>
-                      </div>
+                      {incidentLinkPrefix && (
+                        <div className="pt-1">
+                          <Link
+                            to={`${incidentLinkPrefix}/${inc._id}`}
+                            className="inline-block font-semibold text-[#DC2626] hover:underline"
+                          >
+                            View Incident Details &rarr;
+                          </Link>
+                        </div>
+                      )}
                     </div>
                   </Popup>
                 </CircleMarker>
               );
             })}
+            {responders
+              .filter(
+                (r) =>
+                  Array.isArray(r.coordinates) &&
+                  r.coordinates.length === 2 &&
+                  Number.isFinite(Number(r.coordinates[0])) &&
+                  Number.isFinite(Number(r.coordinates[1]))
+              )
+              .map((resp) => {
+                const lat = Number(resp.coordinates[1]);
+                const lng = Number(resp.coordinates[0]);
+                return (
+                  <CircleMarker
+                    key={`resp-${resp._id}`}
+                    center={[lat, lng]}
+                    radius={7}
+                    pathOptions={{
+                      color: '#ffffff',
+                      weight: 2,
+                      fillColor: '#2563EB',
+                      fillOpacity: 0.95,
+                    }}
+                  >
+                    <Popup>
+                      <div className="text-xs space-y-1 min-w-[160px]">
+                        <p className="font-bold text-slate-900">{resp.name}</p>
+                        <p className="text-slate-600">{resp.roleType} {resp.unit ? `· ${resp.unit}` : ''}</p>
+                        <p className="text-slate-500">Status: <span className="font-medium text-slate-800">{resp.availability}</span></p>
+                        <p className="text-slate-500">{lat.toFixed(4)}, {lng.toFixed(4)}</p>
+                      </div>
+                    </Popup>
+                  </CircleMarker>
+                );
+              })}
           </MapContainer>
         </div>
       )}

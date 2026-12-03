@@ -26,6 +26,13 @@ const resourceSchema = new mongoose.Schema(
       default: 'Available',
     },
     notes: { type: String, default: '', trim: true },
+    allocations: [
+      {
+        incidentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Incident' },
+        quantity: { type: Number, required: true, min: 1 },
+        allocatedAt: { type: Date, default: Date.now },
+      },
+    ],
   },
   { timestamps: true }
 );

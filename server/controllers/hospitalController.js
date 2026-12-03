@@ -2,6 +2,7 @@ const Hospital = require('../models/Hospital');
 const TransferRequest = require('../models/TransferRequest');
 const Incident = require('../models/Incident');
 const User = require('../models/User');
+const { createNotification } = require('../utils/auditLogger');
 
 const VALID_TRANSITIONS = {
   Accepted: ['In Transit'],
@@ -305,6 +306,14 @@ exports.respondToTransfer = async (req, res) => {
     });
 
     await transfer.save();
+    await createNotification({
+      title: `Hospital Transfer ${decision}`,
+      message: `${hospital.name || 'Hospital'} ${decision.toLowerCase()} patient transfer (${transfer.patientCount} patient(s))${decision === 'Declined' ? `: ${reason.trim()}` : ''}.`,
+      type: 'hospital',
+      severity: decision === 'Declined' ? 'high' : 'info',
+      entityType: 'Incident',
+      entityId: transfer.incidentId,
+    });
     const populated = await TransferRequest.findById(transfer._id)
       .populate('incidentId', 'type severity location peopleAffected description status createdAt')
       .populate('requestedBy', 'name email role');
@@ -373,6 +382,14 @@ exports.updateTransferStatus = async (req, res) => {
     });
 
     await transfer.save();
+    await createNotification({
+      title: `Hospital Transfer: ${status}`,
+      message: `${hospital.name || 'Hospital'} updated transfer status to ${status}.`,
+      type: 'hospital',
+      severity: 'info',
+      entityType: 'Incident',
+      entityId: transfer.incidentId,
+    });
     const populated = await TransferRequest.findById(transfer._id)
       .populate('incidentId', 'type severity location peopleAffected description status createdAt')
       .populate('requestedBy', 'name email role');

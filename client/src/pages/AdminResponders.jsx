@@ -12,7 +12,7 @@ import {
 } from '../services/adminService';
 
 const ROLE_TYPES = ['Paramedic', 'Firefighter', 'Search & Rescue', 'Police', 'Coordinator', 'Volunteer', 'Other'];
-const AVAILABILITY_OPTIONS = ['Available', 'Busy', 'On Duty', 'Off Duty', 'Unavailable'];
+const AVAILABILITY_OPTIONS = ['Available', 'Assigned', 'On Mission', 'Busy', 'On Duty', 'Off Duty', 'Unavailable'];
 
 const EMPTY_FORM = {
   name: '',

@@ -6,6 +6,11 @@ const Hospital = require('../models/Hospital');
 const TransferRequest = require('../models/TransferRequest');
 const User = require('../models/User');
 const AdminSettings = require('../models/AdminSettings');
+const Notification = require('../models/Notification');
+const AuditLog = require('../models/AuditLog');
+const ResourceRequest = require('../models/ResourceRequest');
+const FieldReport = require('../models/FieldReport');
+const { logAudit, createNotification } = require('../utils/auditLogger');
 
 // ==================== ANALYTICS ====================
 exports.getAnalytics = async (req, res) => {
@@ -235,21 +240,32 @@ exports.getResponders = async (req, res) => {
 
 exports.createResponder = async (req, res) => {
   try {
-    const { name, email, phone, roleType, unit, location, availability, notes } = req.body;
+    const { name, email, phone, roleType, unit, location, coordinates, skills, availability, notes } = req.body;
     if (!name || !name.trim()) {
       return res.status(400).json({ message: 'Responder name is required' });
     }
-    const responder = new Responder({
+    const payload = {
       name: name.trim(),
       email: email || '',
       phone: phone || '',
       roleType: roleType || 'Search & Rescue',
       unit: unit || '',
       location: location || '',
+      skills: Array.isArray(skills) ? skills : [],
       availability: availability || 'Available',
       notes: notes || '',
-    });
+    };
+    if (Array.isArray(coordinates) && coordinates.length === 2 && coordinates[0] !== '' && coordinates[1] !== '') {
+      payload.coordinates = [Number(coordinates[0]), Number(coordinates[1])];
+    }
+    const responder = new Responder(payload);
     await responder.save();
+    await logAudit({
+      action: 'CREATE_RESPONDER',
+      entityType: 'Responder',
+      entityId: responder._id,
+      summary: `Registered responder ${responder.name} (${responder.roleType})`,
+    });
     res.status(201).json(responder);
   } catch (err) {
     console.error(err);
@@ -262,7 +278,7 @@ exports.updateResponder = async (req, res) => {
     const responder = await Responder.findById(req.params.id);
     if (!responder) return res.status(404).json({ message: 'Responder not found' });
 
-    const { name, email, phone, roleType, unit, location, availability, notes } = req.body;
+    const { name, email, phone, roleType, unit, location, coordinates, skills, availability, notes } = req.body;
     if (name !== undefined) {
       if (!name.trim()) return res.status(400).json({ message: 'Responder name cannot be empty' });
       responder.name = name.trim();
@@ -272,10 +288,24 @@ exports.updateResponder = async (req, res) => {
     if (roleType !== undefined) responder.roleType = roleType;
     if (unit !== undefined) responder.unit = unit;
     if (location !== undefined) responder.location = location;
+    if (Array.isArray(skills)) responder.skills = skills;
+    if (coordinates !== undefined) {
+      if (Array.isArray(coordinates) && coordinates.length === 2 && coordinates[0] !== '' && coordinates[1] !== '') {
+        responder.coordinates = [Number(coordinates[0]), Number(coordinates[1])];
+      } else {
+        responder.coordinates = undefined;
+      }
+    }
     if (availability !== undefined) responder.availability = availability;
     if (notes !== undefined) responder.notes = notes;
 
     await responder.save();
+    await logAudit({
+      action: 'UPDATE_RESPONDER',
+      entityType: 'Responder',
+      entityId: responder._id,
+      summary: `Updated responder ${responder.name} (availability: ${responder.availability})`,
+    });
     const populated = await Responder.findById(responder._id).populate(
       'assignedIncidents',
       'type severity status locationName createdAt'
@@ -602,7 +632,397 @@ exports.updatePreferencesSettings = async (req, res) => {
       settings.systemConfig = { ...settings.systemConfig.toObject(), ...systemConfig };
     }
     await settings.save();
+    await logAudit({
+      action: 'UPDATE_SETTINGS',
+      entityType: 'AdminSettings',
+      entityId: settings._id,
+      summary: 'Updated notification and system configuration preferences',
+    });
     res.json({ settings });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+// ==================== RESOURCE ALLOCATION ====================
+exports.allocateResource = async (req, res) => {
+  try {
+    const { incidentId, quantity } = req.body;
+    const qty = Number(quantity);
+    if (!incidentId || Number.isNaN(qty) || qty < 1) {
+      return res.status(400).json({ message: 'Valid incidentId and quantity (>= 1) are required' });
+    }
+    const [resource, incident] = await Promise.all([
+      Resource.findById(req.params.id),
+      Incident.findById(incidentId),
+    ]);
+    if (!resource) return res.status(404).json({ message: 'Resource not found' });
+    if (!incident) return res.status(404).json({ message: 'Incident not found' });
+    if (qty > resource.availableQuantity) {
+      return res.status(400).json({ message: `Only ${resource.availableQuantity} ${resource.unit} available` });
+    }
+
+    resource.availableQuantity -= qty;
+    if (resource.availableQuantity === 0) resource.status = 'Deployed';
+    else if (resource.availableQuantity <= Math.ceil(resource.quantity * 0.2)) resource.status = 'Low Stock';
+    resource.allocations.push({ incidentId: incident._id, quantity: qty, allocatedAt: new Date() });
+    await resource.save();
+
+    await logAudit({
+      action: 'ALLOCATE_RESOURCE',
+      entityType: 'Resource',
+      entityId: resource._id,
+      summary: `Allocated ${qty} ${resource.unit} of ${resource.name} to ${incident.type}`,
+      changes: { incidentId, quantity: qty },
+    });
+    await createNotification({
+      title: `Resource Allocated: ${resource.name}`,
+      message: `${qty} ${resource.unit} allocated to ${incident.type} incident.`,
+      type: 'resource',
+      severity: 'info',
+      entityType: 'Resource',
+      entityId: resource._id,
+    });
+
+    res.json(resource);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+exports.releaseResource = async (req, res) => {
+  try {
+    const { allocationId } = req.body;
+    const resource = await Resource.findById(req.params.id);
+    if (!resource) return res.status(404).json({ message: 'Resource not found' });
+
+    const alloc = resource.allocations.id(allocationId);
+    if (!alloc) return res.status(404).json({ message: 'Allocation not found' });
+
+    resource.availableQuantity = Math.min(resource.quantity, resource.availableQuantity + alloc.quantity);
+    if (resource.availableQuantity > 0 && resource.status === 'Deployed') {
+      resource.status = 'Available';
+    }
+    alloc.deleteOne();
+    await resource.save();
+
+    await logAudit({
+      action: 'RELEASE_RESOURCE',
+      entityType: 'Resource',
+      entityId: resource._id,
+      summary: `Released allocated ${resource.name} back to inventory`,
+    });
+    res.json(resource);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+// ==================== USER MANAGEMENT ====================
+exports.getUsers = async (req, res) => {
+  try {
+    const { search, role, status } = req.query;
+    const query = {};
+    if (role && role !== 'All') query.role = role;
+    if (status && status !== 'All') query.status = status;
+
+    let users = await User.find(query).select('-password').sort({ createdAt: -1 });
+    if (search && search.trim()) {
+      const q = search.trim().toLowerCase();
+      users = users.filter(
+        (u) =>
+          (u.name || '').toLowerCase().includes(q) ||
+          (u.email || '').toLowerCase().includes(q) ||
+          (u.department || '').toLowerCase().includes(q)
+      );
+    }
+    res.json(users);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+exports.createUser = async (req, res) => {
+  try {
+    const { name, email, password, role, status, phone, department } = req.body;
+    if (!name || !email || !password) {
+      return res.status(400).json({ message: 'Name, email, and password are required' });
+    }
+    if (password.length < 6) {
+      return res.status(400).json({ message: 'Password must be at least 6 characters' });
+    }
+    const existing = await User.findOne({ email: email.trim().toLowerCase() });
+    if (existing) return res.status(409).json({ message: 'User with this email already exists' });
+
+    const hashed = await bcrypt.hash(password, 10);
+    const user = await User.create({
+      name: name.trim(),
+      email: email.trim().toLowerCase(),
+      password: hashed,
+      role: role || 'CITIZEN',
+      status: status || 'Active',
+      phone: phone || '',
+      department: department || '',
+    });
+    await logAudit({
+      action: 'CREATE_USER',
+      entityType: 'User',
+      entityId: user._id,
+      summary: `Created user ${user.email} with role ${user.role}`,
+    });
+    const safeUser = user.toObject();
+    delete safeUser.password;
+    res.status(201).json(safeUser);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+exports.updateUser = async (req, res) => {
+  try {
+    const { name, role, status, phone, department } = req.body;
+    const user = await User.findById(req.params.id);
+    if (!user) return res.status(404).json({ message: 'User not found' });
+
+    if (name !== undefined) {
+      if (!name.trim()) return res.status(400).json({ message: 'Name cannot be empty' });
+      user.name = name.trim();
+    }
+    if (role !== undefined) user.role = role;
+    if (status !== undefined) user.status = status;
+    if (phone !== undefined) user.phone = phone;
+    if (department !== undefined) user.department = department;
+
+    await user.save();
+    await logAudit({
+      action: 'UPDATE_USER',
+      entityType: 'User',
+      entityId: user._id,
+      summary: `Updated user ${user.email} (role: ${user.role}, status: ${user.status})`,
+    });
+    const safeUser = user.toObject();
+    delete safeUser.password;
+    res.json(safeUser);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+exports.deleteUser = async (req, res) => {
+  try {
+    const deleted = await User.findByIdAndDelete(req.params.id);
+    if (!deleted) return res.status(404).json({ message: 'User not found' });
+    await logAudit({
+      action: 'DELETE_USER',
+      entityType: 'User',
+      entityId: deleted._id,
+      summary: `Deleted user ${deleted.email}`,
+    });
+    res.json({ message: 'User deleted' });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+// ==================== NOTIFICATIONS ====================
+exports.getNotifications = async (req, res) => {
+  try {
+    const { type, unreadOnly } = req.query;
+    const query = {};
+    if (type && type !== 'all') query.type = type;
+    if (unreadOnly === 'true') query.isRead = false;
+
+    const [items, unreadCount] = await Promise.all([
+      Notification.find(query).sort({ createdAt: -1 }).limit(100),
+      Notification.countDocuments({ isRead: false }),
+    ]);
+    res.json({ items, unreadCount });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+exports.markNotificationRead = async (req, res) => {
+  try {
+    const item = await Notification.findByIdAndUpdate(
+      req.params.id,
+      { isRead: true },
+      { new: true }
+    );
+    if (!item) return res.status(404).json({ message: 'Notification not found' });
+    res.json(item);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+exports.markAllNotificationsRead = async (req, res) => {
+  try {
+    await Notification.updateMany({ isRead: false }, { isRead: true });
+    res.json({ message: 'All notifications marked as read' });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+exports.deleteNotification = async (req, res) => {
+  try {
+    const deleted = await Notification.findByIdAndDelete(req.params.id);
+    if (!deleted) return res.status(404).json({ message: 'Notification not found' });
+    res.json({ message: 'Notification deleted' });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+// ==================== AUDIT LOGS ====================
+exports.getAuditLogs = async (req, res) => {
+  try {
+    const { search, entityType, action } = req.query;
+    const query = {};
+    if (entityType && entityType !== 'All') query.entityType = entityType;
+    if (action && action !== 'All') query.action = action;
+
+    let logs = await AuditLog.find(query).sort({ createdAt: -1 }).limit(200);
+    if (search && search.trim()) {
+      const q = search.trim().toLowerCase();
+      logs = logs.filter(
+        (l) =>
+          (l.summary || '').toLowerCase().includes(q) ||
+          (l.action || '').toLowerCase().includes(q) ||
+          (l.entityType || '').toLowerCase().includes(q) ||
+          (l.actorName || '').toLowerCase().includes(q)
+      );
+    }
+    res.json(logs);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+// ==================== RESOURCE REQUESTS (Admin) ====================
+exports.getAdminResourceRequests = async (req, res) => {
+  try {
+    const { status, priority, resourceType, search } = req.query;
+    const query = {};
+    if (status && status !== 'All') query.status = status;
+    if (priority && priority !== 'All') query.priority = priority;
+    if (resourceType && resourceType !== 'All') query.resourceType = resourceType;
+
+    let requests = await ResourceRequest.find(query)
+      .populate('responderId', 'name roleType unit phone')
+      .populate('incidentId', 'type severity location status')
+      .sort({ createdAt: -1 });
+
+    if (search && search.trim()) {
+      const q = search.trim().toLowerCase();
+      requests = requests.filter(
+        (r) =>
+          (r.resourceType || '').toLowerCase().includes(q) ||
+          (r.reason || '').toLowerCase().includes(q) ||
+          (r.responderId?.name || '').toLowerCase().includes(q) ||
+          (r.incidentId?.type || '').toLowerCase().includes(q)
+      );
+    }
+
+    res.json(requests);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+const RESOURCE_REQUEST_TRANSITIONS = {
+  Requested: ['Under Review', 'Approved', 'Rejected'],
+  'Under Review': ['Approved', 'Rejected'],
+  Approved: ['Dispatched'],
+  Rejected: [],
+  Dispatched: [],
+  Received: [],
+};
+
+exports.updateAdminResourceRequest = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status, note } = req.body;
+
+    const rr = await ResourceRequest.findById(id);
+    if (!rr) return res.status(404).json({ message: 'Resource request not found' });
+
+    const allowedNext = RESOURCE_REQUEST_TRANSITIONS[rr.status] || [];
+    if (!allowedNext.includes(status)) {
+      return res.status(400).json({
+        message: allowedNext.length
+          ? `Invalid transition from ${rr.status} to ${status}. Allowed: ${allowedNext.join(', ')}`
+          : `Request is already ${rr.status} and cannot be changed by admin`,
+      });
+    }
+
+    rr.status = status;
+    rr.statusHistory.push({ status, changedBy: 'ADMIN', note: note || '', changedAt: new Date() });
+    await rr.save();
+
+    // Create notification for the responder using valid Notification schema enums
+    await createNotification({
+      title: `Resource Request ${status}`,
+      message: `Request for ${rr.quantity}x ${rr.resourceType} is now ${status}.${note ? ' Note: ' + note : ''}`,
+      type: 'resource',
+      severity:
+        rr.priority === 'Critical'
+          ? 'critical'
+          : rr.priority === 'High' || status === 'Rejected'
+          ? 'high'
+          : 'medium',
+      entityType: 'ResourceRequest',
+      entityId: rr._id,
+    });
+
+    await logAudit({
+      action: 'UPDATE',
+      entityType: 'ResourceRequest',
+      entityId: rr._id,
+      actorName: 'Admin',
+      actorRole: 'ADMIN',
+      summary: `Resource request status updated to ${status}`,
+      changes: { status },
+    });
+
+    const populated = await ResourceRequest.findById(id)
+      .populate('responderId', 'name roleType unit phone')
+      .populate('incidentId', 'type severity location status');
+
+    res.json(populated);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+// ==================== FIELD REPORTS (Admin) ====================
+exports.getAdminFieldReports = async (req, res) => {
+  try {
+    const { incidentId, reportType } = req.query;
+    const query = {};
+    if (incidentId) query.incidentId = incidentId;
+    if (reportType && reportType !== 'All') query.reportType = reportType;
+
+    const reports = await FieldReport.find(query)
+      .populate('responderId', 'name roleType unit phone')
+      .populate('incidentId', 'type severity status locationName')
+      .sort({ createdAt: -1 });
+    res.json(reports);
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: 'Server error' });

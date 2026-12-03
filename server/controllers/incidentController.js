@@ -1,6 +1,8 @@
 const Incident = require('../models/Incident');
 const Responder = require('../models/Responder');
 const Hospital = require('../models/Hospital');
+const MissionAssignment = require('../models/MissionAssignment');
+const { logAudit, createNotification } = require('../utils/auditLogger');
 
 const VALID_TRANSITIONS = {
   Reported: ['Verified', 'Assigned', 'InProgress', 'Closed'],
@@ -34,6 +36,14 @@ exports.createIncident = async (req, res) => {
       ],
     });
     await incident.save();
+    await createNotification({
+      title: `New ${incident.type} Incident Reported`,
+      message: `${incident.severity} severity incident reported${incident.locationName ? ` at ${incident.locationName}` : ''}.`,
+      type: 'incident',
+      severity: incident.severity === 'Critical' ? 'critical' : incident.severity === 'High' ? 'high' : 'info',
+      entityType: 'Incident',
+      entityId: incident._id,
+    });
     res.status(201).json(incident);
   } catch (err) {
     console.error(err);
@@ -152,6 +162,43 @@ exports.updateIncident = async (req, res) => {
       .populate('assignedResponders', 'name roleType unit availability phone email')
       .populate('assignedHospital', 'name address contactNumber emergencyContact capacity');
 
+    await logAudit({
+      action: 'UPDATE_INCIDENT',
+      entityType: 'Incident',
+      entityId: incident._id,
+      summary: `Updated ${incident.type} incident (status: ${incident.status}, severity: ${incident.severity})`,
+      changes: { status, severity, assignedHospital },
+    });
+    if (status !== undefined) {
+      await createNotification({
+        title: `Incident ${incident.status}: ${incident.type}`,
+        message: `Incident updated to ${incident.status} (${incident.severity} severity).`,
+        type: 'incident',
+        severity: incident.severity === 'Critical' ? 'critical' : incident.severity === 'High' ? 'high' : 'info',
+        entityType: 'Incident',
+        entityId: incident._id,
+      });
+    } else if (severity !== undefined) {
+      await createNotification({
+        title: `Priority Update: ${incident.type}`,
+        message: `Incident severity changed to ${incident.severity}.`,
+        type: 'incident',
+        severity: incident.severity === 'Critical' ? 'critical' : incident.severity === 'High' ? 'high' : 'medium',
+        entityType: 'Incident',
+        entityId: incident._id,
+      });
+    }
+    if (assignedHospital !== undefined && assignedHospital) {
+      await createNotification({
+        title: `Hospital Coordinated: ${incident.type}`,
+        message: `Receiving hospital ${populated.assignedHospital?.name || 'assigned'} for ${incident.type}.`,
+        type: 'hospital',
+        severity: 'info',
+        entityType: 'Incident',
+        entityId: incident._id,
+      });
+    }
+
     res.json(populated);
   } catch (err) {
     console.error(err);
@@ -182,6 +229,14 @@ exports.addIncidentNote = async (req, res) => {
       .populate('reportedBy', 'name email role')
       .populate('assignedResponders', 'name roleType unit availability phone email')
       .populate('assignedHospital', 'name address contactNumber emergencyContact capacity');
+
+    await logAudit({
+      action: 'ADD_INCIDENT_NOTE',
+      entityType: 'Incident',
+      entityId: incident._id,
+      summary: `Added operational note to ${incident.type}`,
+    });
+
     res.json(populated);
   } catch (err) {
     console.error(err);
@@ -238,13 +293,53 @@ exports.assignResponder = async (req, res) => {
     if (!responder.assignedIncidents.some((id) => String(id) === String(incident._id))) {
       responder.assignedIncidents.push(incident._id);
     }
-    responder.availability = 'Busy';
+    responder.availability = 'Assigned';
     await responder.save();
+
+    const existingMission = await MissionAssignment.findOne({
+      incidentId: incident._id,
+      responderId: responder._id,
+      status: { $nin: ['Declined', 'Completed'] },
+    });
+    if (!existingMission) {
+      await MissionAssignment.create({
+        incidentId: incident._id,
+        responderId: responder._id,
+        status: 'Assigned',
+        instructions: req.body.instructions || '',
+        requiredEquipment: Array.isArray(req.body.requiredEquipment) ? req.body.requiredEquipment : [],
+        statusHistory: [
+          {
+            status: 'Assigned',
+            changedBy: req.user?.role || 'ADMIN',
+            note: 'Assigned by Command Center',
+            changedAt: new Date(),
+          },
+        ],
+      });
+    }
 
     const populated = await Incident.findById(incident._id)
       .populate('reportedBy', 'name email role')
       .populate('assignedResponders', 'name roleType unit availability phone email')
       .populate('assignedHospital', 'name address contactNumber emergencyContact capacity');
+
+    await logAudit({
+      action: 'ASSIGN_RESPONDER',
+      entityType: 'Incident',
+      entityId: incident._id,
+      summary: `Assigned ${responder.name} (${responder.roleType}) to ${incident.type}`,
+      changes: { responderId: responder._id },
+    });
+    await createNotification({
+      title: `Responder Dispatched: ${responder.name}`,
+      message: `${responder.name} assigned to ${incident.type} (${incident.severity}).`,
+      type: 'dispatch',
+      severity: 'info',
+      entityType: 'Incident',
+      entityId: incident._id,
+    });
+
     res.json(populated);
   } catch (err) {
     console.error(err);
@@ -269,7 +364,7 @@ exports.removeResponder = async (req, res) => {
       responder.assignedIncidents = responder.assignedIncidents.filter(
         (iid) => String(iid) !== String(id)
       );
-      if (responder.assignedIncidents.length === 0 && responder.availability === 'Busy') {
+      if (responder.assignedIncidents.length === 0 && ['Busy', 'Assigned'].includes(responder.availability)) {
         responder.availability = 'Available';
       }
       await responder.save();
@@ -281,11 +376,34 @@ exports.removeResponder = async (req, res) => {
       });
     }
 
+    await MissionAssignment.deleteMany({
+      incidentId: id,
+      responderId,
+      status: 'Assigned',
+    });
+
     await incident.save();
     const populated = await Incident.findById(incident._id)
       .populate('reportedBy', 'name email role')
       .populate('assignedResponders', 'name roleType unit availability phone email')
       .populate('assignedHospital', 'name address contactNumber emergencyContact capacity');
+
+    await logAudit({
+      action: 'REMOVE_RESPONDER',
+      entityType: 'Incident',
+      entityId: incident._id,
+      summary: `Removed ${responder ? responder.name : responderId} from ${incident.type}`,
+      changes: { responderId },
+    });
+    await createNotification({
+      title: `Assignment Updated: ${incident.type}`,
+      message: `${responder ? responder.name : 'Responder'} was unassigned from ${incident.type}.`,
+      type: 'dispatch',
+      severity: 'info',
+      entityType: 'Incident',
+      entityId: incident._id,
+    });
+
     res.json(populated);
   } catch (err) {
     console.error(err);

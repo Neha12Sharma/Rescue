@@ -25,9 +25,14 @@ const responderSchema = new mongoose.Schema(
     },
     unit: { type: String, default: '', trim: true },
     location: { type: String, default: '', trim: true },
+    coordinates: { type: [Number], default: undefined }, // optional [lng, lat]
+    skills: { type: [String], default: [] },
+    certifications: { type: [String], default: [] },
+    assignedArea: { type: String, default: '', trim: true },
+    equipmentAssigned: { type: [String], default: [] },
     availability: {
       type: String,
-      enum: ['Available', 'Busy', 'On Duty', 'Off Duty', 'Unavailable'],
+      enum: ['Available', 'Assigned', 'On Mission', 'Busy', 'On Duty', 'Off Duty', 'Unavailable'],
       default: 'Available',
     },
     assignedIncidents: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Incident' }],

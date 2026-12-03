@@ -6,6 +6,7 @@ import {
   getHospitalTransfers,
   updateHospitalTransferStatus,
 } from '../services/hospitalService';
+import { StatusBadge } from '../components/StatusBadge';
 
 const NEXT_STEP = {
   Accepted: { label: 'Mark In Transit', nextStatus: 'In Transit' },
@@ -64,56 +65,54 @@ export default function HospitalTransfers() {
     >
       <div className="space-y-6">
         {feedback && (
-          <div className="bg-emerald-950/60 border border-emerald-700 text-emerald-200 rounded-xl px-4 py-3 text-sm">
+          <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-lg px-4 py-2.5 text-xs font-medium">
             {feedback}
           </div>
         )}
         {error && (
-          <div className="bg-red-950/60 border border-red-800 text-red-200 rounded-xl px-4 py-3 text-sm">
+          <div className="bg-red-50 border border-red-200 text-red-700 rounded-lg px-4 py-2.5 text-xs font-medium">
             {error}
           </div>
         )}
 
-        <div className="bg-[#0B1120] border border-slate-800 rounded-xl overflow-hidden">
+        <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
           {loading ? (
-            <div className="p-10 text-center text-sm text-slate-400">Loading transfers...</div>
+            <div className="p-8 text-center text-sm text-slate-500">Loading transfers...</div>
           ) : transfers.length === 0 ? (
-            <div className="p-12 text-center space-y-2">
-              <Ambulance className="w-7 h-7 text-slate-600 mx-auto" />
-              <p className="text-sm font-medium text-slate-300">No patient transfer requests</p>
+            <div className="p-10 text-center space-y-2">
+              <Ambulance className="w-8 h-8 text-slate-300 mx-auto" />
+              <p className="text-sm font-medium text-slate-700">No patient transfer requests</p>
               <p className="text-xs text-slate-500">
                 Patient transfers assigned to your hospital will appear here.
               </p>
             </div>
           ) : (
-            <div className="divide-y divide-slate-800">
+            <div className="divide-y divide-slate-100">
               {transfers.map((t) => {
                 const action = NEXT_STEP[t.status];
                 return (
                   <div
                     key={t._id}
-                    className="p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4"
+                    className="p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 hover:bg-slate-50"
                   >
                     <div className="space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2.5">
-                        <span className="text-xs font-mono text-slate-400">
+                        <span className="text-xs font-mono text-slate-500">
                           TR-{t._id.slice(-6).toUpperCase()}
                         </span>
-                        <span className="text-sm font-semibold text-white">
+                        <span className="text-sm font-semibold text-slate-900">
                           Incident #{t.incidentId?._id ? t.incidentId._id.slice(-6).toUpperCase() : '—'} ({t.incidentId?.type || 'Emergency'})
                         </span>
-                        <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-500/15 text-blue-300 border border-blue-500/30">
-                          {t.status}
-                        </span>
+                        <StatusBadge value={t.status} />
                       </div>
-                      <div className="text-xs text-slate-400 flex flex-wrap gap-x-4 gap-y-1">
+                      <div className="text-xs text-slate-500 flex flex-wrap gap-x-4 gap-y-1">
                         <span>Patients: {t.patientCount}</span>
                         <span>Condition: {t.patientCondition || 'Not provided'}</span>
                         <span>Sending: {t.sendingAuthority || 'Dispatch'}</span>
                         <span>ETA: {t.estimatedArrivalTime || 'Pending'}</span>
                       </div>
                       {t.requiredFacilities?.length > 0 && (
-                        <p className="text-xs text-slate-300">
+                        <p className="text-xs text-slate-700">
                           Facilities: {t.requiredFacilities.join(', ')}
                         </p>
                       )}
@@ -130,13 +129,13 @@ export default function HospitalTransfers() {
                               label: action.label,
                             })
                           }
-                          className="inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition-colors"
+                          className="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold px-4 py-2 rounded-lg transition-colors"
                         >
                           {action.label}
                           <ArrowRight className="w-3.5 h-3.5" />
                         </button>
                       ) : (
-                        <span className="text-xs text-slate-500">
+                        <span className="text-xs text-slate-400">
                           {t.status === 'Requested'
                             ? 'Respond in Incoming Alerts'
                             : 'No further transitions'}
@@ -152,7 +151,7 @@ export default function HospitalTransfers() {
       </div>
 
       {confirmAction && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="bg-white text-slate-900 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl">
             <h3 className="text-lg font-bold">Confirm Status Update</h3>
             <p className="text-sm text-slate-600">

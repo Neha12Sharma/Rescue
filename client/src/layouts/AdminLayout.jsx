@@ -3,13 +3,19 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   BarChart3,
+  Bell,
   Building2,
+  ClipboardList,
   LayoutDashboard,
   LogOut,
+  Map,
   Menu,
   Package,
+  Radio,
   Settings,
   ShieldAlert,
+  Truck,
+  UserCog,
   Users,
   X,
 } from 'lucide-react';
@@ -18,11 +24,17 @@ import RoleSwitcher from '../components/RoleSwitcher';
 
 const ADMIN_NAV = [
   { label: 'Dashboard', to: '/admin/dashboard', icon: LayoutDashboard },
-  { label: 'Incidents', to: '/admin/incidents', icon: AlertCircle },
-  { label: 'Responders', to: '/admin/responders', icon: Users },
-  { label: 'Hospitals', to: '/admin/hospitals', icon: Building2 },
-  { label: 'Resources', to: '/admin/resources', icon: Package },
-  { label: 'Analytics', to: '/admin/analytics', icon: BarChart3 },
+  { label: 'Incident Management', to: '/admin/incidents', icon: AlertCircle },
+  { label: 'Live Incident Map', to: '/admin/map', icon: Map },
+  { label: 'Dispatch & Assignments', to: '/admin/dispatch', icon: Radio },
+  { label: 'Responder Management', to: '/admin/responders', icon: Users },
+  { label: 'Resource Management', to: '/admin/resources', icon: Package },
+  { label: 'Hospital Coordination', to: '/admin/hospitals', icon: Building2 },
+  { label: 'Analytics & Reports', to: '/admin/analytics', icon: BarChart3 },
+  { label: 'User Management', to: '/admin/users', icon: UserCog },
+  { label: 'Notifications', to: '/admin/notifications', icon: Bell },
+  { label: 'Audit Logs', to: '/admin/audit-logs', icon: ClipboardList },
+  { label: 'Resource Requests', to: '/admin/resource-requests', icon: Truck },
   { label: 'Settings', to: '/admin/settings', icon: Settings },
 ];
 

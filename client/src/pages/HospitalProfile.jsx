@@ -82,20 +82,20 @@ export default function HospitalProfile() {
     >
       <div className="max-w-3xl space-y-6">
         {success && (
-          <div className="bg-emerald-950/60 border border-emerald-700 text-emerald-200 rounded-xl px-4 py-3 text-sm flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+          <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-lg px-4 py-2.5 text-xs font-medium flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
             {success}
           </div>
         )}
         {error && (
-          <div className="bg-red-950/60 border border-red-800 text-red-200 rounded-xl px-4 py-3 text-sm">
+          <div className="bg-red-50 border border-red-200 text-red-700 rounded-lg px-4 py-2.5 text-xs font-medium">
             {error}
           </div>
         )}
 
-        <div className="bg-white text-slate-900 rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8">
+        <div className="bg-white text-slate-900 rounded-xl border border-slate-200 shadow-sm p-6 sm:p-8">
           <div className="flex items-center gap-2.5 mb-6">
-            <Building2 className="w-5 h-5 text-blue-600" />
+            <Building2 className="w-5 h-5 text-slate-700" />
             <h2 className="text-base font-bold">Facility Information</h2>
           </div>
 
@@ -209,7 +209,7 @@ export default function HospitalProfile() {
               <button
                 type="submit"
                 disabled={saving}
-                className="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-5 py-2.5 rounded-lg transition-colors disabled:opacity-60"
+                className="inline-flex items-center gap-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold px-5 py-2.5 rounded-lg transition-colors disabled:opacity-60"
               >
                 <Save className="w-4 h-4" />
                 {saving ? 'Saving...' : 'Save Profile'}

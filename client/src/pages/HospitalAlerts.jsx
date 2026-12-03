@@ -105,12 +105,12 @@ export default function HospitalAlerts() {
     >
       <div className="space-y-6">
         {/* Filters */}
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#0B1120] border border-slate-800 rounded-xl p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
           <div className="flex flex-wrap items-center gap-3">
             <select
               value={severityFilter}
               onChange={(e) => setSeverityFilter(e.target.value)}
-              className="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs font-medium text-slate-200"
+              className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs font-medium text-slate-800"
             >
               <option value="All">All Severities</option>
               <option value="Critical">Critical</option>
@@ -122,7 +122,7 @@ export default function HospitalAlerts() {
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs font-medium text-slate-200"
+              className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs font-medium text-slate-800"
             >
               <option value="All">All Statuses</option>
               <option value="Requested">Requested</option>
@@ -133,56 +133,54 @@ export default function HospitalAlerts() {
               <option value="Completed">Completed</option>
             </select>
           </div>
-          <span className="text-xs text-slate-400">{transfers.length} alert(s)</span>
+          <span className="text-xs text-slate-500">{transfers.length} alert(s)</span>
         </div>
 
         {feedback && (
-          <div className="bg-emerald-950/60 border border-emerald-700 text-emerald-200 rounded-xl px-4 py-3 text-sm">
+          <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-lg px-4 py-2.5 text-xs font-medium">
             {feedback}
           </div>
         )}
         {error && (
-          <div className="bg-red-950/60 border border-red-800 text-red-200 rounded-xl px-4 py-3 text-sm">
+          <div className="bg-red-50 border border-red-200 text-red-700 rounded-lg px-4 py-2.5 text-xs font-medium">
             {error}
           </div>
         )}
 
-        <div className="bg-[#0B1120] border border-slate-800 rounded-xl overflow-hidden">
+        <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
           {loading ? (
-            <div className="p-10 text-center text-sm text-slate-400">Loading emergency alerts...</div>
+            <div className="p-8 text-center text-sm text-slate-500">Loading emergency alerts...</div>
           ) : transfers.length === 0 ? (
-            <div className="p-12 text-center space-y-2">
-              <BellRing className="w-7 h-7 text-slate-600 mx-auto" />
-              <p className="text-sm font-medium text-slate-300">No incoming emergency alerts</p>
+            <div className="p-10 text-center space-y-2">
+              <BellRing className="w-8 h-8 text-slate-300 mx-auto" />
+              <p className="text-sm font-medium text-slate-700">No incoming emergency alerts</p>
               <p className="text-xs text-slate-500">
                 Incoming emergency cases requiring hospital intake will appear here.
               </p>
             </div>
           ) : (
-            <div className="divide-y divide-slate-800">
+            <div className="divide-y divide-slate-100">
               {transfers.map((item) => {
                 const inc = item.incidentId;
                 const coords = inc?.location?.coordinates;
                 return (
                   <div
                     key={item._id}
-                    className="p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 hover:bg-slate-900/40"
+                    className="p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 hover:bg-slate-50"
                   >
                     <div className="space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2.5">
-                        <span className="text-xs font-mono text-slate-400">
+                        <span className="text-xs font-mono text-slate-500">
                           #{inc?._id ? inc._id.slice(-6).toUpperCase() : item._id.slice(-6).toUpperCase()}
                         </span>
-                        <span className="text-sm font-bold text-white">
+                        <span className="text-sm font-bold text-slate-900">
                           {inc?.type || 'Emergency Case'}
                         </span>
                         <StatusBadge value={inc?.severity || 'Low'} kind="severity" />
-                        <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-800 text-slate-200 border border-slate-700">
-                          {item.status}
-                        </span>
+                        <StatusBadge value={item.status} />
                       </div>
 
-                      <div className="text-xs text-slate-400 flex flex-wrap gap-x-4 gap-y-1">
+                      <div className="text-xs text-slate-500 flex flex-wrap gap-x-4 gap-y-1">
                         <span>
                           Location:{' '}
                           {Array.isArray(coords) && coords.length === 2
@@ -197,7 +195,7 @@ export default function HospitalAlerts() {
                       </div>
 
                       {item.requiredAssistance && (
-                        <p className="text-xs text-slate-300">
+                        <p className="text-xs text-slate-700">
                           Assistance required: {item.requiredAssistance}
                         </p>
                       )}
@@ -210,7 +208,7 @@ export default function HospitalAlerts() {
                           setSelectedTransfer(item);
                           setEtaDraft(item.estimatedArrivalTime || '');
                         }}
-                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300"
                       >
                         Review Details
                       </button>
@@ -230,7 +228,7 @@ export default function HospitalAlerts() {
                             type="button"
                             disabled={busyId === item._id}
                             onClick={() => setDeclineTarget(item)}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-600 hover:bg-red-700 text-white disabled:opacity-60"
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 disabled:opacity-60"
                           >
                             <X className="w-3.5 h-3.5" />
                             Decline
@@ -248,7 +246,7 @@ export default function HospitalAlerts() {
 
       {/* Details & ETA Modal */}
       {selectedTransfer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="bg-white text-slate-900 rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-xl">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold">Emergency Alert Details</h3>
@@ -299,7 +297,7 @@ export default function HospitalAlerts() {
 
       {/* Decline Reason Modal */}
       {declineTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <form
             onSubmit={handleDeclineSubmit}
             className="bg-white text-slate-900 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl"

@@ -122,3 +122,78 @@ export const updateAdminPreferences = async (payload, token) => {
   const res = await axios.patch('/api/admin/settings/preferences', payload, authConfig(token));
   return res.data;
 };
+
+// Resource Allocation
+export const allocateResource = async (id, payload, token) => {
+  const res = await axios.post(`/api/admin/resources/${id}/allocate`, payload, authConfig(token));
+  return res.data;
+};
+
+export const releaseResource = async (id, allocationId, token) => {
+  const res = await axios.post(`/api/admin/resources/${id}/release`, { allocationId }, authConfig(token));
+  return res.data;
+};
+
+// User Management
+export const getAdminUsers = async (params, token) => {
+  const res = await axios.get('/api/admin/users', authConfig(token, params));
+  return res.data;
+};
+
+export const createAdminUser = async (payload, token) => {
+  const res = await axios.post('/api/admin/users', payload, authConfig(token));
+  return res.data;
+};
+
+export const updateAdminUser = async (id, payload, token) => {
+  const res = await axios.patch(`/api/admin/users/${id}`, payload, authConfig(token));
+  return res.data;
+};
+
+export const deleteAdminUser = async (id, token) => {
+  const res = await axios.delete(`/api/admin/users/${id}`, authConfig(token));
+  return res.data;
+};
+
+// Notifications
+export const getAdminNotifications = async (params, token) => {
+  const res = await axios.get('/api/admin/notifications', authConfig(token, params));
+  return res.data;
+};
+
+export const markNotificationRead = async (id, token) => {
+  const res = await axios.patch(`/api/admin/notifications/${id}/read`, {}, authConfig(token));
+  return res.data;
+};
+
+export const markAllNotificationsRead = async (token) => {
+  const res = await axios.patch('/api/admin/notifications/read-all', {}, authConfig(token));
+  return res.data;
+};
+
+export const deleteAdminNotification = async (id, token) => {
+  const res = await axios.delete(`/api/admin/notifications/${id}`, authConfig(token));
+  return res.data;
+};
+
+// Audit Logs
+export const getAuditLogs = async (params, token) => {
+  const res = await axios.get('/api/admin/audit-logs', authConfig(token, params));
+  return res.data;
+};
+
+// Resource Requests (admin)
+export const getAdminResourceRequests = async (params, token) => {
+  const res = await axios.get('/api/admin/resource-requests', authConfig(token, params));
+  return res.data;
+};
+
+export const updateAdminResourceRequest = async (id, payload, token) => {
+  const res = await axios.patch(`/api/admin/resource-requests/${id}`, payload, authConfig(token));
+  return res.data;
+};
+
+export const getAdminFieldReports = async (params, token) => {
+  const res = await axios.get('/api/admin/field-reports', authConfig(token, params));
+  return res.data;
+};

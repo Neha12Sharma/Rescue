@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   Building2,
   Clock,
+  FileText,
   MessageSquarePlus,
   UserMinus,
   UserPlus,
@@ -14,6 +15,7 @@ import { getIncidentById, updateIncident } from '../services/incidentService';
 import {
   addIncidentNote,
   assignResponderToIncident,
+  getAdminFieldReports,
   getAdminHospitals,
   getResponders,
   removeResponderFromIncident,
@@ -36,6 +38,7 @@ export default function AdminIncidentDetails() {
   const [incident, setIncident] = useState(null);
   const [responders, setResponders] = useState([]);
   const [hospitals, setHospitals] = useState([]);
+  const [fieldReports, setFieldReports] = useState([]);
   const [status, setStatus] = useState('');
   const [severity, setSeverity] = useState('');
   const [assignedHospital, setAssignedHospital] = useState('');
@@ -51,10 +54,11 @@ export default function AdminIncidentDetails() {
     setLoading(true);
     setError('');
     try {
-      const [inc, respList, hospList] = await Promise.all([
+      const [inc, respList, hospList, repList] = await Promise.all([
         getIncidentById(id, token),
         getResponders({}, token).catch(() => []),
         getAdminHospitals({}, token).catch(() => []),
+        getAdminFieldReports({ incidentId: id }, token).catch(() => []),
       ]);
       setIncident(inc);
       setStatus(inc.status || 'Reported');
@@ -62,6 +66,7 @@ export default function AdminIncidentDetails() {
       setAssignedHospital(inc.assignedHospital?._id || '');
       setResponders(Array.isArray(respList) ? respList : []);
       setHospitals(Array.isArray(hospList) ? hospList : []);
+      setFieldReports(Array.isArray(repList) ? repList : []);
     } catch {
       setError('Unable to load incident details.');
     } finally {
@@ -284,6 +289,41 @@ export default function AdminIncidentDetails() {
                             <span>{n.createdAt ? new Date(n.createdAt).toLocaleString() : ''}</span>
                           </div>
                           <p className="text-slate-800 mt-1">{n.text}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Responder Field Reports */}
+                <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm space-y-4">
+                  <div className="flex items-center gap-2">
+                    <FileText className="w-4 h-4 text-slate-500" />
+                    <h3 className="text-sm font-semibold text-slate-900">Responder Field Reports</h3>
+                  </div>
+                  {fieldReports.length === 0 ? (
+                    <p className="text-xs text-slate-500">No structured field reports submitted for this incident.</p>
+                  ) : (
+                    <div className="divide-y divide-slate-100">
+                      {fieldReports.map((rep) => (
+                        <div key={rep._id} className="py-3 space-y-1 text-xs">
+                          <div className="flex items-center justify-between">
+                            <span className="font-semibold text-slate-900">
+                              {rep.reportType} · {rep.responderId?.name || 'Responder'}
+                            </span>
+                            <span className="text-slate-400">
+                              {rep.createdAt ? new Date(rep.createdAt).toLocaleString() : ''}
+                            </span>
+                          </div>
+                          <p className="text-slate-700">{rep.situation}</p>
+                          <div className="flex flex-wrap gap-3 text-slate-500">
+                            <span>Rescued: {rep.peopleRescued ?? 0}</span>
+                            {rep.injuriesObserved && <span>Injuries: {rep.injuriesObserved}</span>}
+                            {rep.hazardsIdentified && <span>Hazards: {rep.hazardsIdentified}</span>}
+                            {rep.assistanceRequired && <span>Assistance: {rep.assistanceRequired}</span>}
+                            {rep.equipmentRequired && <span>Equipment: {rep.equipmentRequired}</span>}
+                          </div>
+                          {rep.notes && <p className="text-slate-500 italic">Notes: {rep.notes}</p>}
                         </div>
                       ))}
                     </div>
